@@ -1,0 +1,44 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Job Registration</title><link rel="stylesheet" href="style.css"></head><body>
+<header><h1>Job registration is open. Submit your application today.</h1><div id="timer"></div></header>
+<main><div class="box"><p id="step"></p><progress id="bar" max="4"></progress>
+<form id="form" novalidate></form><p id="msg" role="alert"></p>
+<button id="prev">Previous</button><button id="next">Next</button></div>
+<p>This is a private service, not a government website. Registration does not guarantee a job. <a href="privacy.html">Privacy policy</a></p></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script><script src="config.js"></script><script src="app.js"></script>
+<script>
+const names=['Personal information','Location','Job preferences','Review and submit'], form=$('#form'); let step=0;
+form.innerHTML=[0,1,2].map(s=>`<fieldset>${s===1?'<button type="button" id="geo">Use my location</button><p><small>Sends your coordinates to OpenStreetMap to fill the address. Please check the result.</small></p>':''}${FIELDS.filter(f=>f[4]===s).map(f=>field(f)).join('')}${s===0?'<p id="age"></p>':''}</fieldset>`).join('')
+ +`<fieldset><div id="review"></div><label><input type="checkbox" name="consent" required>I consent to my details being stored and used for job matching, as described in the <a href="privacy.html" target="_blank">privacy policy</a>.</label></fieldset>`+jobList;
+const sets=[...form.querySelectorAll('fieldset')], data=()=>Object.fromEntries(FIELDS.map(([k])=>[k,form.elements[k].value.trim()||null]));
+function show(){
+ sets.forEach((s,i)=>s.hidden=i!==step); $('#step').textContent=`Step ${Math.min(step+1,3)} of 3: ${names[step]}`;
+ $('#bar').value=step+1; $('#prev').hidden=!step; $('#next').textContent=step===3?'Submit application':'Next'; $('#msg').textContent='';
+ if(step===3){const d=data();$('#review').innerHTML=FIELDS.map(([k,l])=>`<p><b>${l}:</b> ${esc(d[k]||'-')}</p>`).join('');}
+}
+form.onsubmit=e=>e.preventDefault();
+form.elements.dob.onchange=e=>$('#age').textContent=e.target.value?`Age: ${age(e.target.value)}`:'';
+$('#prev').onclick=()=>{step--;show()};
+$('#next').onclick=async()=>{
+ const bad=[...sets[step].querySelectorAll('input,select')].find(i=>!i.checkValidity()||(i.required&&!i.value.trim()));
+ if(bad){$('#msg').textContent=`Please check: ${bad.closest('label').firstChild.textContent||'consent'}`;bad.focus();return;}
+ if(step===0&&age(form.elements.dob.value)<18){$('#msg').textContent='You must be 18 or older to register.';return;}
+ if(step<3){step++;show();return;}
+ $('#next').disabled=true;$('#next').textContent='Submitting…';
+ const {data:ref,error}=await db.rpc('submit_application',{p:{...data(),consent:true}});
+ if(error){show();$('#msg').textContent=error.message;$('#next').disabled=false;return;}
+ $('main').innerHTML=`<div class="box"><h2>Registration successful</h2><p>Your reference ID is <b>${esc(ref)}</b>. Please save it.</p></div>`;
+};
+form.addEventListener('click',e=>{ if(e.target.id!=='geo')return;
+ navigator.geolocation.getCurrentPosition(async p=>{try{
+  const a=(await (await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${p.coords.latitude}&lon=${p.coords.longitude}`)).json()).address;
+  const m={state:a.state,district:a.state_district||a.county,city:a.city||a.town||a.village,area:a.suburb||a.neighbourhood,pin:a.postcode};
+  for(const k in m) if(m[k]) form.elements[k].value=m[k];
+ }catch{$('#msg').textContent='Could not detect location. Please type it.'}},()=>$('#msg').textContent='Location permission not given. Please type it.');
+});
+db.from('settings').select('deadline').single().then(({data:s})=>{ if(!s?.deadline)return;
+ const tick=()=>{let t=Math.floor((new Date(s.deadline)-Date.now())/1000);
+  if(t<0){$('#timer').textContent='Applications are closed';$('main').hidden=true;return;}
+  $('#timer').textContent=`Closes in ${Math.floor(t/86400)}d ${Math.floor(t%86400/3600)}h ${Math.floor(t%3600/60)}m ${t%60}s`;};
+ tick();setInterval(tick,1000);});
+show();
+</script></body></html>
